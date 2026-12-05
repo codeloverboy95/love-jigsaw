@@ -5,13 +5,17 @@ const bgCtx = bgParticleCanvas.getContext('2d', { alpha: true });
 
 let bgParticles = [];
 let loveParticles = [];
+let isFxLoopRunning = false;
+let isBgLoopRunning = false;
 
 function resizeFxCanvas() {
     const gridEl = document.getElementById('puzzleGrid');
     if (!gridEl) return;
     const rect = gridEl.getBoundingClientRect();
-    fxCanvas.width = rect.width;
-    fxCanvas.height = rect.height;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    fxCanvas.width = Math.round(rect.width * dpr);
+    fxCanvas.height = Math.round(rect.height * dpr);
+    fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
 function drawHeartShape(ctx, x, y, size, color, opacity) {
@@ -33,10 +37,14 @@ function drawHeartShape(ctx, x, y, size, color, opacity) {
 function triggerLoveParticles(tileIndex) {
     playSound(880, 0.12, 'sine');
 
+    const gridEl = document.getElementById('puzzleGrid');
+    const width = gridEl ? gridEl.clientWidth : fxCanvas.width;
+    const height = gridEl ? gridEl.clientHeight : fxCanvas.height;
+
     const col = tileIndex % GRID_SIZE;
     const row = Math.floor(tileIndex / GRID_SIZE);
-    const cellW = fxCanvas.width / GRID_SIZE;
-    const cellH = fxCanvas.height / GRID_SIZE;
+    const cellW = width / GRID_SIZE;
+    const cellH = height / GRID_SIZE;
 
     const centerX = col * cellW + cellW / 2;
     const centerY = row * cellH + cellH / 2;
@@ -54,27 +62,37 @@ function triggerLoveParticles(tileIndex) {
             color: Math.random() > 0.3 ? '#f43f5e' : '#ff85a1'
         });
     }
+
+    if (!isFxLoopRunning) {
+        isFxLoopRunning = true;
+        requestAnimationFrame(animateLoveParticles);
+    }
 }
 
 function animateLoveParticles() {
-    if (loveParticles.length > 0) {
-        fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+    const gridEl = document.getElementById('puzzleGrid');
+    const clearW = gridEl ? gridEl.clientWidth : fxCanvas.width;
+    const clearH = gridEl ? gridEl.clientHeight : fxCanvas.height;
 
-        for (let i = loveParticles.length - 1; i >= 0; i--) {
-            const p = loveParticles[i];
-            p.x += p.speedX;
-            p.y += p.speedY;
-            p.opacity -= 0.03;
+    fxCtx.clearRect(0, 0, clearW, clearH);
 
-            if (p.opacity <= 0) {
-                loveParticles.splice(i, 1);
-                continue;
-            }
+    if (loveParticles.length === 0) {
+        isFxLoopRunning = false;
+        return;
+    }
 
-            drawHeartShape(fxCtx, p.x, p.y, p.size, p.color, p.opacity);
+    for (let i = loveParticles.length - 1; i >= 0; i--) {
+        const p = loveParticles[i];
+        p.x += p.speedX;
+        p.y += p.speedY;
+        p.opacity -= 0.032;
+
+        if (p.opacity <= 0) {
+            loveParticles.splice(i, 1);
+            continue;
         }
-    } else {
-        fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+
+        drawHeartShape(fxCtx, p.x, p.y, p.size, p.color, p.opacity);
     }
 
     requestAnimationFrame(animateLoveParticles);
@@ -84,7 +102,7 @@ function initBgParticles() {
     bgParticleCanvas.width = window.innerWidth;
     bgParticleCanvas.height = window.innerHeight;
     bgParticles = [];
-    const count = Math.min(Math.floor(window.innerWidth / 22), 25);
+    const count = Math.min(Math.floor(window.innerWidth / 24), 22);
 
     for (let i = 0; i < count; i++) {
         bgParticles.push({
@@ -99,9 +117,21 @@ function initBgParticles() {
     }
 }
 
+function startBgParticleLoop() {
+    if (isBgLoopRunning) return;
+    isBgLoopRunning = true;
+    requestAnimationFrame(animateBgParticles);
+}
+
 function animateBgParticles() {
+    if (document.hidden) {
+        isBgLoopRunning = false;
+        return;
+    }
+
     bgCtx.clearRect(0, 0, bgParticleCanvas.width, bgParticleCanvas.height);
-    bgParticles.forEach(p => {
+    for (let i = 0; i < bgParticles.length; i++) {
+        const p = bgParticles[i];
         p.y -= p.speedY;
         p.x += p.speedX;
         if (p.y < -20) {
@@ -109,6 +139,12 @@ function animateBgParticles() {
             p.x = Math.random() * bgParticleCanvas.width;
         }
         drawHeartShape(bgCtx, p.x, p.y, p.size, p.color, p.opacity);
-    });
+    }
     requestAnimationFrame(animateBgParticles);
 }
+
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+        startBgParticleLoop();
+    }
+});

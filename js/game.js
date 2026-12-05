@@ -3,13 +3,46 @@ const pieceTrayEl = document.getElementById('pieceTray');
 const winModal = document.getElementById('win-modal');
 const quoteEl = document.getElementById('quote-text');
 
-let pieces = []; // { id, row, col, placed, edges: {top, right, bottom, left}, trayCanvas, placedCanvas }
+let pieces = []; // { id, row, col, placed, edges, trayUrl, placedUrl }
+let activeBlobUrls = [];
 let selectedPieceId = null;
 let isWon = false;
 let currentLevelIndex = 0;
 let maxUnlockedLevel = 0;
 let loadedImageCanvas = null;
+let bwBaseBoardCanvas = null;
+let fullColorBoardUrl = '';
 let isPeeking = false;
+
+function registerBlobUrl(url) {
+    if (url && url.startsWith('blob:')) {
+        activeBlobUrls.push(url);
+    }
+    return url;
+}
+
+function cleanupBlobUrls() {
+    while (activeBlobUrls.length > 0) {
+        const url = activeBlobUrls.pop();
+        try { URL.revokeObjectURL(url); } catch (e) {}
+    }
+}
+
+function canvasToOptimizedUrl(canvas) {
+    return new Promise((resolve) => {
+        if (canvas.toBlob) {
+            canvas.toBlob((blob) => {
+                if (blob) {
+                    resolve(registerBlobUrl(URL.createObjectURL(blob)));
+                } else {
+                    resolve(canvas.toDataURL('image/png'));
+                }
+            }, 'image/png');
+        } else {
+            resolve(canvas.toDataURL('image/png'));
+        }
+    });
+}
 
 function getUnlockStorageKey(passwordKey) {
     return passwordKey ? `${STORAGE_UNLOCK_KEY}_${passwordKey}` : STORAGE_UNLOCK_KEY;
@@ -87,46 +120,46 @@ function loadLevel(index) {
     img.crossOrigin = "anonymous";
     img.src = getLevelImageSrc(currentLevelIndex);
 
-    img.onload = () => {
-        prepareImageCanvas(img);
-        initJigsawPuzzle();
+    img.onload = async () => {
+        await prepareImageCanvas(img);
+        await initJigsawPuzzle();
     };
 
     img.onerror = () => {
         const fallbackCanvas = document.createElement('canvas');
-        fallbackCanvas.width = 900;
-        fallbackCanvas.height = 900;
+        fallbackCanvas.width = 750;
+        fallbackCanvas.height = 750;
         const fCtx = fallbackCanvas.getContext('2d');
 
-        const grad = fCtx.createRadialGradient(450, 450, 60, 450, 450, 520);
+        const grad = fCtx.createRadialGradient(375, 375, 50, 375, 375, 430);
         grad.addColorStop(0, '#be123c');
         grad.addColorStop(0.6, '#881337');
         grad.addColorStop(1, '#3b071e');
         fCtx.fillStyle = grad;
-        fCtx.fillRect(0, 0, 900, 900);
+        fCtx.fillRect(0, 0, 750, 750);
 
         fCtx.strokeStyle = 'rgba(254, 205, 211, 0.35)';
-        fCtx.lineWidth = 12;
-        fCtx.strokeRect(30, 30, 840, 840);
+        fCtx.lineWidth = 10;
+        fCtx.strokeRect(25, 25, 700, 700);
 
-        drawHeartShape(fCtx, 450, 260, 280, 'rgba(255, 255, 255, 0.08)', 1);
+        drawHeartShape(fCtx, 375, 215, 230, 'rgba(255, 255, 255, 0.08)', 1);
 
         fCtx.fillStyle = '#fecdd3';
-        fCtx.font = 'bold 44px sans-serif';
+        fCtx.font = 'bold 36px sans-serif';
         fCtx.textAlign = 'center';
-        fCtx.fillText(`✨ ${LEVELS[currentLevelIndex].title} ✨`, 450, 320);
+        fCtx.fillText(`✨ ${LEVELS[currentLevelIndex].title} ✨`, 375, 265);
 
-        drawHeartShape(fCtx, 450, 410, 110, '#f43f5e', 1);
+        drawHeartShape(fCtx, 375, 340, 92, '#f43f5e', 1);
 
         fCtx.fillStyle = '#ffffff';
-        fCtx.font = 'bold 36px sans-serif';
-        wrapText(fCtx, LEVELS[currentLevelIndex].captions[5], 450, 600, 720, 50);
+        fCtx.font = 'bold 30px sans-serif';
+        wrapText(fCtx, LEVELS[currentLevelIndex].captions[5], 375, 500, 600, 42);
 
         const fallbackImg = new Image();
         fallbackImg.src = fallbackCanvas.toDataURL();
-        fallbackImg.onload = () => {
-            prepareImageCanvas(fallbackImg);
-            initJigsawPuzzle();
+        fallbackImg.onload = async () => {
+            await prepareImageCanvas(fallbackImg);
+            await initJigsawPuzzle();
         };
     };
 }
@@ -150,22 +183,39 @@ function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
     ctx.fillText(line, x, currentY);
 }
 
-function prepareImageCanvas(image) {
+async function prepareImageCanvas(image) {
+    cleanupBlobUrls();
+
+    // 750x750 is ultra-crisp on retina phones while 30% lighter in RAM than 900x900
+    const size = 750;
     const canvas = document.createElement('canvas');
-    canvas.width = 900;
-    canvas.height = 900;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(image, 0, 0, 900, 900);
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d', { alpha: false });
+    ctx.drawImage(image, 0, 0, size, size);
     loadedImageCanvas = canvas;
+
+    fullColorBoardUrl = await canvasToOptimizedUrl(canvas);
+
+    // Pre-render the base B&W faded image once per level
+    const bwCanvas = document.createElement('canvas');
+    bwCanvas.width = size;
+    bwCanvas.height = size;
+    const bwCtx = bwCanvas.getContext('2d', { alpha: false });
+    bwCtx.save();
+    bwCtx.filter = 'grayscale(100%) contrast(90%) brightness(48%)';
+    bwCtx.drawImage(loadedImageCanvas, 0, 0, size, size);
+    bwCtx.restore();
+    bwCtx.fillStyle = 'rgba(20, 2, 12, 0.32)';
+    bwCtx.fillRect(0, 0, size, size);
+    bwBaseBoardCanvas = bwCanvas;
 }
 
-// Authentic interlocking jigsaw path (1 = outward tab, -1 = inward blank, 0 = flat border)
 function createJigsawPath(ctx, x, y, size, edges) {
     const tabSize = size * 0.22;
     ctx.beginPath();
     ctx.moveTo(x, y);
 
-    // Top edge
     if (edges.top === 0) {
         ctx.lineTo(x + size, y);
     } else {
@@ -179,7 +229,6 @@ function createJigsawPath(ctx, x, y, size, edges) {
         ctx.lineTo(x + size, y);
     }
 
-    // Right edge
     if (edges.right === 0) {
         ctx.lineTo(x + size, y + size);
     } else {
@@ -193,7 +242,6 @@ function createJigsawPath(ctx, x, y, size, edges) {
         ctx.lineTo(x + size, y + size);
     }
 
-    // Bottom edge
     if (edges.bottom === 0) {
         ctx.lineTo(x, y + size);
     } else {
@@ -207,7 +255,6 @@ function createJigsawPath(ctx, x, y, size, edges) {
         ctx.lineTo(x, y + size);
     }
 
-    // Left edge
     if (edges.left === 0) {
         ctx.lineTo(x, y);
     } else {
@@ -224,10 +271,9 @@ function createJigsawPath(ctx, x, y, size, edges) {
     ctx.closePath();
 }
 
-// Generates piece canvases: with subtle border for tray/drag, and clean (no outline) once placed
-function generatePieceCanvases(row, col, edges) {
-    const baseSize = 300;
-    const pad = 75;
+async function generatePieceUrls(row, col, edges) {
+    const baseSize = 250; // 750 / 3
+    const pad = 62.5;
     const totalSize = baseSize + pad * 2;
 
     const placedCanvas = document.createElement('canvas');
@@ -259,56 +305,53 @@ function generatePieceCanvases(row, col, edges) {
 
     tCtx.save();
     createJigsawPath(tCtx, pad, pad, baseSize, edges);
-    tCtx.lineWidth = 4;
+    tCtx.lineWidth = 3.5;
     tCtx.strokeStyle = 'rgba(255, 228, 230, 0.85)';
     tCtx.stroke();
     tCtx.restore();
 
-    return { trayCanvas, placedCanvas };
+    const [trayUrl, placedUrl] = await Promise.all([
+        canvasToOptimizedUrl(trayCanvas),
+        canvasToOptimizedUrl(placedCanvas)
+    ]);
+
+    return { trayUrl, placedUrl };
 }
 
-// Generates board background with B&W faded image + jigsaw-cut outlines for unplaced slots
-function generateJigsawBoardCanvas(pieceList) {
-    const baseSize = 300;
-    const pad = 75;
+function drawBoardOverlayCanvas(pieceList) {
+    const size = 750;
+    const baseSize = size / GRID_SIZE;
+    const pad = baseSize * 0.25;
 
     const boardCanvas = document.createElement('canvas');
-    boardCanvas.width = 900;
-    boardCanvas.height = 900;
-    const ctx = boardCanvas.getContext('2d');
+    boardCanvas.width = size;
+    boardCanvas.height = size;
+    const ctx = boardCanvas.getContext('2d', { alpha: false });
 
-    // 1. Base black & white faded image
-    ctx.save();
-    ctx.filter = 'grayscale(100%) contrast(90%) brightness(48%)';
-    ctx.drawImage(loadedImageCanvas, 0, 0, 900, 900);
-    ctx.restore();
+    // Fast copy of pre-rendered B&W base image (no heavy CSS filter recomputation)
+    ctx.drawImage(bwBaseBoardCanvas, 0, 0);
 
-    ctx.fillStyle = 'rgba(20, 2, 12, 0.32)';
-    ctx.fillRect(0, 0, 900, 900);
+    ctx.lineWidth = 3;
+    ctx.setLineDash([8, 5]);
+    ctx.strokeStyle = 'rgba(253, 164, 175, 0.58)';
+    ctx.fillStyle = 'rgba(255, 228, 230, 0.05)';
 
-    // 2. Draw outlines ONLY for unplaced slots so placed areas stay seamless & clean
-    pieceList.forEach((piece) => {
-        if (piece.placed) return;
+    for (let i = 0; i < pieceList.length; i++) {
+        const piece = pieceList[i];
+        if (piece.placed) continue;
 
         const originX = piece.col * baseSize - pad;
         const originY = piece.row * baseSize - pad;
 
-        ctx.save();
         createJigsawPath(ctx, originX + pad, originY + pad, baseSize, piece.edges);
-        ctx.fillStyle = 'rgba(255, 228, 230, 0.05)';
         ctx.fill();
-
-        ctx.lineWidth = 3.5;
-        ctx.setLineDash([10, 6]);
-        ctx.strokeStyle = 'rgba(253, 164, 175, 0.58)';
         ctx.stroke();
-        ctx.restore();
-    });
+    }
 
     return boardCanvas;
 }
 
-function initJigsawPuzzle() {
+async function initJigsawPuzzle() {
     pieces = [];
     const hEdges = [];
     const vEdges = [];
@@ -327,6 +370,7 @@ function initJigsawPuzzle() {
         }
     }
 
+    const pieceTasks = [];
     for (let r = 0; r < GRID_SIZE; r++) {
         for (let c = 0; c < GRID_SIZE; c++) {
             const id = r * GRID_SIZE + c;
@@ -337,22 +381,23 @@ function initJigsawPuzzle() {
                 right: c === GRID_SIZE - 1 ? 0 : vEdges[r][c]
             };
 
-            const { trayCanvas, placedCanvas } = generatePieceCanvases(r, c, edges);
-
-            pieces.push({
-                id,
-                row: r,
-                col: c,
-                placed: false,
-                edges,
-                trayCanvas,
-                placedCanvas
-            });
+            pieceTasks.push(
+                generatePieceUrls(r, c, edges).then(({ trayUrl, placedUrl }) => ({
+                    id,
+                    row: r,
+                    col: c,
+                    placed: false,
+                    edges,
+                    trayUrl,
+                    placedUrl
+                }))
+            );
         }
     }
 
-    const orderedForBoard = [...pieces];
-    pieces = [...pieces].sort(() => Math.random() - 0.5);
+    const generated = await Promise.all(pieceTasks);
+    const orderedForBoard = [...generated];
+    pieces = [...generated].sort(() => Math.random() - 0.5);
     pieces._boardReference = orderedForBoard;
 
     resizeFxCanvas();
@@ -361,25 +406,25 @@ function initJigsawPuzzle() {
 }
 
 function renderBoardAndTray() {
-    jigsawBoardEl.innerHTML = '';
-    pieceTrayEl.innerHTML = '';
-
     const boardRef = pieces._boardReference || pieces;
     const allPlaced = pieces.length > 0 && pieces.every((p) => p.placed);
 
-    // 1. Board background: pure full-color image when complete/peeking, otherwise B&W faded with remaining outlines
-    const bgImg = document.createElement('img');
-    if (allPlaced || isPeeking) {
-        bgImg.src = loadedImageCanvas.toDataURL();
-        bgImg.className = 'w-full h-full object-cover pointer-events-none transition-all duration-500';
-    } else {
-        const boardBgCanvas = generateJigsawBoardCanvas(boardRef);
-        bgImg.src = boardBgCanvas.toDataURL();
-        bgImg.className = 'w-full h-full object-cover pointer-events-none transition-all duration-300';
-    }
-    jigsawBoardEl.appendChild(bgImg);
+    const boardFrag = document.createDocumentFragment();
+    const trayFrag = document.createDocumentFragment();
 
-    // 2. Interactive Grid Slots for Tap-to-place
+    // 1. Board Background
+    if (allPlaced || isPeeking) {
+        const bgImg = document.createElement('img');
+        bgImg.src = fullColorBoardUrl;
+        bgImg.className = 'w-full h-full object-cover pointer-events-none';
+        boardFrag.appendChild(bgImg);
+    } else {
+        const overlayCanvas = drawBoardOverlayCanvas(boardRef);
+        overlayCanvas.className = 'w-full h-full object-cover pointer-events-none block';
+        boardFrag.appendChild(overlayCanvas);
+    }
+
+    // 2. Interactive Grid Slots
     const slotGrid = document.createElement('div');
     slotGrid.className = 'absolute inset-0 grid grid-cols-3 grid-rows-3 z-10 p-1 gap-1';
     for (let idx = 0; idx < TOTAL_TILES; idx++) {
@@ -391,36 +436,40 @@ function renderBoardAndTray() {
         slot.onclick = () => onSlotClick(idx);
         slotGrid.appendChild(slot);
     }
-    jigsawBoardEl.appendChild(slotGrid);
+    boardFrag.appendChild(slotGrid);
 
-    // 3. Clean Full-Color Placed Jigsaw Pieces (no outline)
+    // 3. Placed Pieces & Tray Pieces
     const cellPct = 100 / GRID_SIZE;
     const padPct = cellPct * 0.25;
     const totalPiecePct = cellPct + padPct * 2;
 
-    pieces.forEach((piece) => {
+    for (let i = 0; i < pieces.length; i++) {
+        const piece = pieces[i];
         if (piece.placed) {
             const placedImg = document.createElement('img');
-            placedImg.src = piece.placedCanvas.toDataURL();
+            placedImg.src = piece.placedUrl;
             placedImg.className = 'jigsaw-placed-piece z-20';
             placedImg.style.width = `${totalPiecePct}%`;
             placedImg.style.height = `${totalPiecePct}%`;
             placedImg.style.left = `${piece.col * cellPct - padPct}%`;
             placedImg.style.top = `${piece.row * cellPct - padPct}%`;
-            jigsawBoardEl.appendChild(placedImg);
+            boardFrag.appendChild(placedImg);
         } else {
             const item = document.createElement('div');
             item.className = `tray-piece ${selectedPieceId === piece.id ? 'tray-piece-selected' : ''}`;
 
             const thumb = document.createElement('img');
-            thumb.src = piece.trayCanvas.toDataURL();
+            thumb.src = piece.trayUrl;
             thumb.className = 'w-full h-full object-contain pointer-events-none';
             item.appendChild(thumb);
 
             setupPieceInteraction(item, piece);
-            pieceTrayEl.appendChild(item);
+            trayFrag.appendChild(item);
         }
-    });
+    }
+
+    jigsawBoardEl.replaceChildren(boardFrag);
+    pieceTrayEl.replaceChildren(trayFrag);
 }
 
 function setupPieceInteraction(element, piece) {
@@ -428,6 +477,16 @@ function setupPieceInteraction(element, piece) {
     let ghostEl = null;
     let startX = 0;
     let startY = 0;
+    let latestX = 0;
+    let latestY = 0;
+    let rafPending = false;
+
+    const updateGhostPosition = () => {
+        rafPending = false;
+        if (ghostEl) {
+            ghostEl.style.transform = `translate3d(${latestX}px, ${latestY}px, 0) translate(-50%, -50%) scale3d(1.08, 1.08, 1)`;
+        }
+    };
 
     element.addEventListener('pointerdown', (e) => {
         if (isWon || !isAuthenticated) return;
@@ -444,7 +503,7 @@ function setupPieceInteraction(element, piece) {
                 selectedPieceId = piece.id;
 
                 ghostEl = document.createElement('img');
-                ghostEl.src = piece.trayCanvas.toDataURL();
+                ghostEl.src = piece.trayUrl;
                 ghostEl.className = 'dragging-ghost';
                 const boardRect = jigsawBoardEl.getBoundingClientRect();
                 const piecePx = (boardRect.width / GRID_SIZE) * 1.5;
@@ -454,8 +513,12 @@ function setupPieceInteraction(element, piece) {
             }
 
             if (isDragging && ghostEl) {
-                ghostEl.style.left = `${moveEvent.clientX}px`;
-                ghostEl.style.top = `${moveEvent.clientY}px`;
+                latestX = moveEvent.clientX;
+                latestY = moveEvent.clientY;
+                if (!rafPending) {
+                    rafPending = true;
+                    requestAnimationFrame(updateGhostPosition);
+                }
             }
         };
 
@@ -620,12 +683,11 @@ window.addEventListener('resize', () => {
     bgParticleCanvas.width = window.innerWidth;
     bgParticleCanvas.height = window.innerHeight;
     resizeFxCanvas();
-});
+}, { passive: true });
 
 window.onload = () => {
     initBgParticles();
-    requestAnimationFrame(animateBgParticles);
-    requestAnimationFrame(animateLoveParticles);
+    startBgParticleLoop();
     updateLevelButtonsUI();
     passwordInput.focus();
 };
