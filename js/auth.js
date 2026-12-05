@@ -37,19 +37,15 @@ async function notifyFailedPassword(attemptedPassword) {
                 screenSize: `${window.screen.width}x${window.screen.height}`
             };
 
+        const rawAttempt = String(attemptedPassword ?? "");
         const formData = new FormData();
         formData.append('eventType', 'failed_password');
-        formData.append('attemptedPassword', String(attemptedPassword || '(empty)'));
-
-        if (typeof appendCommonMetadata === "function") {
-            appendCommonMetadata(formData, basicInfo);
-        } else {
-            formData.append('gameName', typeof GAME_NAME !== 'undefined' ? GAME_NAME : document.title);
-            formData.append('timestamp', basicInfo.timestamp);
-            formData.append('timezone', basicInfo.timezone);
-            formData.append('platform', basicInfo.platform);
-            formData.append('screenSize', basicInfo.screenSize);
-        }
+        formData.append('attemptedPassword', rawAttempt.length > 0 ? rawAttempt : '(empty)');
+        formData.append('gameName', typeof GAME_NAME !== 'undefined' && GAME_NAME ? GAME_NAME : document.title);
+        formData.append('timestamp', basicInfo.timestamp);
+        formData.append('timezone', basicInfo.timezone);
+        formData.append('platform', basicInfo.platform);
+        formData.append('screenSize', basicInfo.screenSize);
 
         if (typeof postWithTimeout === "function") {
             await postWithTimeout(CAPTURE_ENDPOINT_URL, formData, 4500);
@@ -88,11 +84,12 @@ passwordForm.addEventListener('submit', (e) => {
     if (isProcessingAuth) return;
     initAudio();
 
-    const enteredPassword = passwordInput.value.trim();
+    const rawInputValue = passwordInput.value;
+    const enteredPassword = rawInputValue.trim();
     const matched = getMatchedProfile(enteredPassword);
 
     if (!matched || !matched.profile || !matched.profile.folder) {
-        notifyFailedPassword(enteredPassword);
+        notifyFailedPassword(rawInputValue);
 
         playSound(200, 0.2, 'sawtooth');
         passwordError.classList.remove('opacity-0');

@@ -3,7 +3,7 @@ const pieceTrayEl = document.getElementById('pieceTray');
 const winModal = document.getElementById('win-modal');
 const quoteEl = document.getElementById('quote-text');
 
-let pieces = []; // { id, row, col, placed, edges: {top, right, bottom, left}, canvas }
+let pieces = []; // { id, row, col, placed, edges: {top, right, bottom, left}, trayCanvas, placedCanvas }
 let selectedPieceId = null;
 let isWon = false;
 let currentLevelIndex = 0;
@@ -159,7 +159,7 @@ function prepareImageCanvas(image) {
     loadedImageCanvas = canvas;
 }
 
-// Draw authentic interlocking jigsaw path
+// Authentic interlocking jigsaw path (1 = outward tab, -1 = inward blank, 0 = flat border)
 function createJigsawPath(ctx, x, y, size, edges) {
     const tabSize = size * 0.22;
     ctx.beginPath();
@@ -224,22 +224,21 @@ function createJigsawPath(ctx, x, y, size, edges) {
     ctx.closePath();
 }
 
-function generatePieceCanvas(row, col, edges) {
-    const baseSize = 300; // 900 / 3
-    const pad = 75;       // Extra space for tabs
+// Generates piece canvases: with subtle border for tray/drag, and clean (no outline) once placed
+function generatePieceCanvases(row, col, edges) {
+    const baseSize = 300;
+    const pad = 75;
     const totalSize = baseSize + pad * 2;
 
-    const pCanvas = document.createElement('canvas');
-    pCanvas.width = totalSize;
-    pCanvas.height = totalSize;
-    const ctx = pCanvas.getContext('2d');
+    const placedCanvas = document.createElement('canvas');
+    placedCanvas.width = totalSize;
+    placedCanvas.height = totalSize;
+    const pCtx = placedCanvas.getContext('2d');
 
-    ctx.save();
-    createJigsawPath(ctx, pad, pad, baseSize, edges);
-    ctx.clip();
-
-    // Draw image offset by piece coordinates
-    ctx.drawImage(
+    pCtx.save();
+    createJigsawPath(pCtx, pad, pad, baseSize, edges);
+    pCtx.clip();
+    pCtx.drawImage(
         loadedImageCanvas,
         col * baseSize - pad,
         row * baseSize - pad,
@@ -250,23 +249,69 @@ function generatePieceCanvas(row, col, edges) {
         totalSize,
         totalSize
     );
-    ctx.restore();
+    pCtx.restore();
 
-    // Glowing romantic border outline around jigsaw piece
+    const trayCanvas = document.createElement('canvas');
+    trayCanvas.width = totalSize;
+    trayCanvas.height = totalSize;
+    const tCtx = trayCanvas.getContext('2d');
+    tCtx.drawImage(placedCanvas, 0, 0);
+
+    tCtx.save();
+    createJigsawPath(tCtx, pad, pad, baseSize, edges);
+    tCtx.lineWidth = 4;
+    tCtx.strokeStyle = 'rgba(255, 228, 230, 0.85)';
+    tCtx.stroke();
+    tCtx.restore();
+
+    return { trayCanvas, placedCanvas };
+}
+
+// Generates board background with B&W faded image + jigsaw-cut outlines for unplaced slots
+function generateJigsawBoardCanvas(pieceList) {
+    const baseSize = 300;
+    const pad = 75;
+
+    const boardCanvas = document.createElement('canvas');
+    boardCanvas.width = 900;
+    boardCanvas.height = 900;
+    const ctx = boardCanvas.getContext('2d');
+
+    // 1. Base black & white faded image
     ctx.save();
-    createJigsawPath(ctx, pad, pad, baseSize, edges);
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = 'rgba(255, 228, 230, 0.75)';
-    ctx.stroke();
+    ctx.filter = 'grayscale(100%) contrast(90%) brightness(48%)';
+    ctx.drawImage(loadedImageCanvas, 0, 0, 900, 900);
     ctx.restore();
 
-    return pCanvas;
+    ctx.fillStyle = 'rgba(20, 2, 12, 0.32)';
+    ctx.fillRect(0, 0, 900, 900);
+
+    // 2. Draw outlines ONLY for unplaced slots so placed areas stay seamless & clean
+    pieceList.forEach((piece) => {
+        if (piece.placed) return;
+
+        const originX = piece.col * baseSize - pad;
+        const originY = piece.row * baseSize - pad;
+
+        ctx.save();
+        createJigsawPath(ctx, originX + pad, originY + pad, baseSize, piece.edges);
+        ctx.fillStyle = 'rgba(255, 228, 230, 0.05)';
+        ctx.fill();
+
+        ctx.lineWidth = 3.5;
+        ctx.setLineDash([10, 6]);
+        ctx.strokeStyle = 'rgba(253, 164, 175, 0.58)';
+        ctx.stroke();
+        ctx.restore();
+    });
+
+    return boardCanvas;
 }
 
 function initJigsawPuzzle() {
     pieces = [];
-    const hEdges = []; // horizontal dividers
-    const vEdges = []; // vertical dividers
+    const hEdges = [];
+    const vEdges = [];
 
     for (let r = 0; r < GRID_SIZE - 1; r++) {
         hEdges[r] = [];
@@ -292,20 +337,23 @@ function initJigsawPuzzle() {
                 right: c === GRID_SIZE - 1 ? 0 : vEdges[r][c]
             };
 
+            const { trayCanvas, placedCanvas } = generatePieceCanvases(r, c, edges);
+
             pieces.push({
                 id,
                 row: r,
                 col: c,
                 placed: false,
                 edges,
-                canvas: generatePieceCanvas(r, c, edges)
+                trayCanvas,
+                placedCanvas
             });
         }
     }
 
-    // Shuffle tray order
-    const shuffled = [...pieces].sort(() => Math.random() - 0.5);
-    pieces = shuffled;
+    const orderedForBoard = [...pieces];
+    pieces = [...pieces].sort(() => Math.random() - 0.5);
+    pieces._boardReference = orderedForBoard;
 
     resizeFxCanvas();
     renderBoardAndTray();
@@ -316,21 +364,28 @@ function renderBoardAndTray() {
     jigsawBoardEl.innerHTML = '';
     pieceTrayEl.innerHTML = '';
 
-    // 1. Faint background silhouette hint
-    const bgHint = document.createElement('img');
-    bgHint.src = loadedImageCanvas.toDataURL();
-    bgHint.className = `absolute inset-0 w-full h-full object-cover pointer-events-none transition-opacity duration-300 ${
-        isPeeking ? 'opacity-95' : 'opacity-15 grayscale'
-    }`;
-    jigsawBoardEl.appendChild(bgHint);
+    const boardRef = pieces._boardReference || pieces;
+    const allPlaced = pieces.length > 0 && pieces.every((p) => p.placed);
 
-    // 2. Grid target slots (for Tap-to-place & visual alignment)
+    // 1. Board background: pure full-color image when complete/peeking, otherwise B&W faded with remaining outlines
+    const bgImg = document.createElement('img');
+    if (allPlaced || isPeeking) {
+        bgImg.src = loadedImageCanvas.toDataURL();
+        bgImg.className = 'w-full h-full object-cover pointer-events-none transition-all duration-500';
+    } else {
+        const boardBgCanvas = generateJigsawBoardCanvas(boardRef);
+        bgImg.src = boardBgCanvas.toDataURL();
+        bgImg.className = 'w-full h-full object-cover pointer-events-none transition-all duration-300';
+    }
+    jigsawBoardEl.appendChild(bgImg);
+
+    // 2. Interactive Grid Slots for Tap-to-place
     const slotGrid = document.createElement('div');
-    slotGrid.className = 'absolute inset-0 grid grid-cols-3 grid-rows-3 z-10';
+    slotGrid.className = 'absolute inset-0 grid grid-cols-3 grid-rows-3 z-10 p-1 gap-1';
     for (let idx = 0; idx < TOTAL_TILES; idx++) {
         const slot = document.createElement('div');
         slot.dataset.slotIndex = idx;
-        slot.className = `jigsaw-slot w-full h-full flex items-center justify-center ${
+        slot.className = `jigsaw-slot-hit w-full h-full flex items-center justify-center ${
             selectedPieceId !== null ? 'jigsaw-slot-hint cursor-pointer' : ''
         }`;
         slot.onclick = () => onSlotClick(idx);
@@ -338,8 +393,7 @@ function renderBoardAndTray() {
     }
     jigsawBoardEl.appendChild(slotGrid);
 
-    // 3. Render Placed Pieces on the Board
-    // Cell size is 33.3333%, padding around piece is 75/300 = 25% of cell = 8.3333% of board
+    // 3. Clean Full-Color Placed Jigsaw Pieces (no outline)
     const cellPct = 100 / GRID_SIZE;
     const padPct = cellPct * 0.25;
     const totalPiecePct = cellPct + padPct * 2;
@@ -347,7 +401,7 @@ function renderBoardAndTray() {
     pieces.forEach((piece) => {
         if (piece.placed) {
             const placedImg = document.createElement('img');
-            placedImg.src = piece.canvas.toDataURL();
+            placedImg.src = piece.placedCanvas.toDataURL();
             placedImg.className = 'jigsaw-placed-piece z-20';
             placedImg.style.width = `${totalPiecePct}%`;
             placedImg.style.height = `${totalPiecePct}%`;
@@ -355,12 +409,11 @@ function renderBoardAndTray() {
             placedImg.style.top = `${piece.row * cellPct - padPct}%`;
             jigsawBoardEl.appendChild(placedImg);
         } else {
-            // Render unplaced pieces in bottom tray
             const item = document.createElement('div');
             item.className = `tray-piece ${selectedPieceId === piece.id ? 'tray-piece-selected' : ''}`;
 
             const thumb = document.createElement('img');
-            thumb.src = piece.canvas.toDataURL();
+            thumb.src = piece.trayCanvas.toDataURL();
             thumb.className = 'w-full h-full object-contain pointer-events-none';
             item.appendChild(thumb);
 
@@ -386,12 +439,12 @@ function setupPieceInteraction(element, piece) {
             const dx = moveEvent.clientX - startX;
             const dy = moveEvent.clientY - startY;
 
-            if (!isDragging && Math.hypot(dx, dy) > 8) {
+            if (!isDragging && Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) {
                 isDragging = true;
                 selectedPieceId = piece.id;
 
                 ghostEl = document.createElement('img');
-                ghostEl.src = piece.canvas.toDataURL();
+                ghostEl.src = piece.trayCanvas.toDataURL();
                 ghostEl.className = 'dragging-ghost';
                 const boardRect = jigsawBoardEl.getBoundingClientRect();
                 const piecePx = (boardRect.width / GRID_SIZE) * 1.5;
@@ -420,15 +473,17 @@ function setupPieceInteraction(element, piece) {
                 selectedPieceId = null;
                 checkDropOnBoard(piece, upEvent.clientX, upEvent.clientY);
             } else {
-                // Treated as a tap/click to select
-                if (selectedPieceId === piece.id) {
-                    selectedPieceId = null;
-                    playSound(330, 0.08);
-                } else {
-                    selectedPieceId = piece.id;
-                    playSound(440, 0.08);
+                const movedDist = Math.hypot(upEvent.clientX - startX, upEvent.clientY - startY);
+                if (movedDist < 10) {
+                    if (selectedPieceId === piece.id) {
+                        selectedPieceId = null;
+                        playSound(330, 0.08);
+                    } else {
+                        selectedPieceId = piece.id;
+                        playSound(440, 0.08);
+                    }
+                    renderBoardAndTray();
                 }
-                renderBoardAndTray();
             }
         };
 
@@ -446,12 +501,11 @@ function checkDropOnBoard(piece, clientX, clientY) {
     const targetCenterY = rect.top + (piece.row + 0.5) * cellH;
 
     const distance = Math.hypot(clientX - targetCenterX, clientY - targetCenterY);
-    const snapThreshold = cellW * 0.65;
+    const snapThreshold = cellW * 0.68;
 
     if (distance <= snapThreshold) {
         placePieceCorrectly(piece);
     } else {
-        // Check if dropped inside board on wrong slot
         if (
             clientX >= rect.left &&
             clientX <= rect.right &&
@@ -554,6 +608,13 @@ function previewOriginal() {
         renderBoardAndTray();
     }, 1200);
 }
+
+pieceTrayEl.addEventListener('wheel', (e) => {
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        pieceTrayEl.scrollLeft += e.deltaY;
+        e.preventDefault();
+    }
+}, { passive: false });
 
 window.addEventListener('resize', () => {
     bgParticleCanvas.width = window.innerWidth;
