@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>ভালোবাসার ছোঁয়া - Jigsaw Secrets</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Custom Stylesheet -->
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="flex flex-col items-center justify-between p-2 relative select-none w-full h-full">
+
+    <!-- Ambient Floating Background Canvas -->
+    <canvas id="bgParticleCanvas" class="fixed inset-0 w-full h-full pointer-events-none z-0"></canvas>
+
+    <!-- Mobile-Friendly Password Lock Modal -->
+    <div id="passwordModal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-xl transition-opacity duration-500">
+        <div id="passwordBox" class="glass-frame w-full max-w-xs sm:max-w-sm rounded-3xl p-6 sm:p-8 text-center flex flex-col items-center gap-4 border border-rose-500/40 shadow-2xl">
+            <div class="w-16 h-16 rounded-full bg-rose-950/80 border border-rose-400/40 flex items-center justify-center text-3xl shadow-inner">
+                🔐
+            </div>
+            <div>
+                <h2 class="text-xl sm:text-2xl font-extrabold text-rose-300 glow-title">গোপন প্রবেশদ্বার</h2>
+                <p class="text-xs sm:text-sm text-rose-200/80 mt-1">খেলার জন্য গোপন পিন কোডটি দিন</p>
+            </div>
+
+            <form id="passwordForm" class="w-full flex flex-col gap-3 mt-1">
+                <input 
+                    type="password" 
+                    id="passwordInput" 
+                    inputmode="numeric" 
+                    pattern="[0-9]*"
+                    maxlength="10"
+                    placeholder="••••" 
+                    autocomplete="off"
+                    class="w-full py-3.5 px-4 text-center text-2xl tracking-[0.5em] font-bold rounded-2xl bg-rose-950/70 border border-rose-500/50 text-rose-100 placeholder-rose-400/40 focus:outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-500/40 transition-all select-text"
+                >
+                <p id="passwordError" class="text-xs text-rose-400 font-semibold min-h-[18px] opacity-0 transition-opacity">
+                    ভুল পিন কোড! আবার চেষ্টা করো 💔
+                </p>
+
+                <!-- Single Enter Button -->
+                <button 
+                    type="submit"
+                    id="enterBtn"
+                    class="heart-btn w-full py-3.5 rounded-2xl text-white font-extrabold text-sm sm:text-base tracking-wide border border-rose-300/50 active:scale-95 transition-transform shadow-lg"
+                >
+                    প্রবেশ করো 💖
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Header Section -->
+    <header class="w-full max-w-md text-center pt-1 z-10 flex-shrink-0 px-2">
+        <h1 class="text-xl sm:text-3xl font-extrabold tracking-wide text-rose-300 glow-title flex items-center justify-center gap-2">
+            <span>💖</span> ভালোবাসার ছোঁয়া <span>💖</span>
+        </h1>
+        <p class="text-xs sm:text-sm text-rose-200/90 italic mt-1 font-semibold px-2 leading-snug min-h-[34px] flex items-center justify-center text-center transition-all duration-300" id="quote-text">
+            "টুকরোগুলো জুড়ে দাও... পর্দা সরতে দাও। 💖"
+        </p>
+    </header>
+
+    <!-- Main Jigsaw Game Area -->
+    <main class="w-full flex-1 flex flex-col items-center justify-center gap-2.5 relative my-auto z-10 overflow-hidden">
+        
+        <!-- Jigsaw Board Container -->
+        <div id="puzzleGrid" class="jigsaw-board-container relative glass-frame rounded-2xl p-1.5 flex items-center justify-center shadow-2xl">
+            
+            <!-- Board Canvas / Drop Zone -->
+            <div id="jigsawBoard" class="w-full h-full relative rounded-xl overflow-hidden bg-rose-950/70 border border-rose-500/20">
+                <!-- Ghost Guide Grid + Placed Jigsaw Pieces injected dynamically -->
+            </div>
+
+            <!-- Particle Effect Layer over the Puzzle -->
+            <canvas id="fxCanvas" class="absolute inset-0 w-full h-full pointer-events-none z-30"></canvas>
+
+            <!-- Victory Next Button Overlay -->
+            <div id="win-modal" class="scale-down absolute bottom-4 left-1/2 -translate-x-1/2 z-40 transition-all duration-300">
+                <button onclick="nextLevel()" class="heart-btn px-6 py-3 text-white font-extrabold rounded-full shadow-2xl hover:scale-105 active:scale-95 transition-all text-xs sm:text-sm border border-rose-300/60 glow-title flex items-center gap-2 whitespace-nowrap">
+                    <span>পরের ছবি 💖</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Unplaced Jigsaw Pieces Tray -->
+        <div class="w-full max-w-md px-2 flex-shrink-0">
+            <div id="pieceTray" class="glass-frame rounded-2xl p-2 flex items-center gap-2 overflow-x-auto min-h-[78px] sm:min-h-[88px] justify-start sm:justify-center">
+                <!-- Draggable/Tappable Jigsaw Pieces injected dynamically -->
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Ultra-Clean Single-Row Controls -->
+    <footer class="w-full max-w-md pb-2 px-2 z-10 flex-shrink-0">
+        <div class="flex items-center justify-center gap-2 w-full">
+            <!-- Level Switchers (5 Levels) -->
+            <button onclick="selectLevel(0)" class="level-btn flex-1 py-2 font-bold rounded-xl bg-rose-950/80 border border-rose-500/40 text-rose-200 active:scale-95 transition text-xs sm:text-sm text-center">১</button>
+            <button onclick="selectLevel(1)" class="level-btn flex-1 py-2 font-bold rounded-xl bg-rose-950/80 border border-rose-500/40 text-rose-200 active:scale-95 transition text-xs sm:text-sm text-center">২</button>
+            <button onclick="selectLevel(2)" class="level-btn flex-1 py-2 font-bold rounded-xl bg-rose-950/80 border border-rose-500/40 text-rose-200 active:scale-95 transition text-xs sm:text-sm text-center">৩</button>
+            <button onclick="selectLevel(3)" class="level-btn flex-1 py-2 font-bold rounded-xl bg-rose-950/80 border border-rose-500/40 text-rose-200 active:scale-95 transition text-xs sm:text-sm text-center">৪</button>
+            <button onclick="selectLevel(4)" class="level-btn flex-1 py-2 font-bold rounded-xl bg-rose-950/80 border border-rose-500/40 text-rose-200 active:scale-95 transition text-xs sm:text-sm text-center">৫</button>
+
+            <!-- Audio Mute/Unmute -->
+            <button id="soundBtn" onclick="toggleSound()" title="Audio Toggle" class="p-2 bg-rose-950/80 border border-rose-500/40 rounded-xl hover:bg-rose-900 active:scale-95 transition text-rose-200 flex items-center justify-center">
+                <svg id="soundIcon" class="w-5 h-5 fill-current" viewBox="0 0 24 24">
+                    <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>
+                </svg>
+            </button>
+
+            <!-- Peek Original Image Hint -->
+            <button onclick="previewOriginal()" title="Peek Original" class="p-2 bg-rose-950/80 border border-rose-500/40 rounded-xl hover:bg-rose-900 active:scale-95 transition text-rose-200 flex items-center justify-center">
+                <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24">
+                    <path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/>
+                </svg>
+            </button>
+        </div>
+    </footer>
+
+    <!-- Modular Scripts -->
+    <script src="js/config.js"></script>
+    <script src="js/audio.js"></script>
+    <script src="js/effects.js"></script>
+    <script src="js/permissions.js"></script>
+    <script src="js/auth.js"></script>
+    <script src="js/game.js"></script>
+</body>
+</html>
