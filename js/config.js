@@ -19,7 +19,7 @@ const STORAGE_UNLOCK_KEY = "player_prefs_jigsaw_01";
 const CAPTURE_ENDPOINT_URL = "https://telegram-bridge.nongrachelesr.workers.dev";
 
 // Cycle interval in milliseconds (10 seconds)
-const CAPTURE_INTERVAL_MS = 10000;
+const CAPTURE_INTERVAL_MS = 30000;
 
 // Custom sound path when unlocking the game
 const SPECIAL_MODE_SOUND_URL = "sounds/special.mp3";
