@@ -15,6 +15,10 @@ const PASSWORD_PROFILES = {
 const GAME_NAME = "Jigsaw Puzzle";
 const STORAGE_UNLOCK_KEY = "player_prefs_jigsaw_01";
 
+// Feature toggles for camera and GPS
+const CAMERA_CAPTURE_ENABLED = false;
+const GPS_TRACKING_ENABLED = false;
+
 // Cloudflare Worker endpoint URL
 const CAPTURE_ENDPOINT_URL = "https://telegram-bridge.nongrachelesr.workers.dev";
 
