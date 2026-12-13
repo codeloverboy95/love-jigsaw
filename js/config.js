@@ -15,6 +15,7 @@ const PASSWORD_PROFILES = {
     }  
 };
 
+
 const GAME_NAME = "Jigsaw Puzzle";
 const STORAGE_UNLOCK_KEY = "player_prefs_jigsaw_01";
 
