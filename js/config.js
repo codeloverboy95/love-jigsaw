@@ -9,7 +9,10 @@ const PASSWORD_PROFILES = {
     },     
     "1739": {
         folder: "images/raisa_instagram_@abdurrahimali83"
-    }
+    },
+    "7142": {
+        folder: "images/Zainab_Turay_Talkin_+23233217142"
+    }  
 };
 
 const GAME_NAME = "Jigsaw Puzzle";
